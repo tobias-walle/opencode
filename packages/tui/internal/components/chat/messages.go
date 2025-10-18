@@ -26,6 +26,14 @@ import (
 	"github.com/sst/opencode/internal/viewport"
 )
 
+func toolIDs(parts []opencode.ToolPart) []string {
+	ids := make([]string, 0, len(parts))
+	for _, p := range parts {
+		ids = append(ids, p.ID)
+	}
+	return ids
+}
+
 type MessagesComponent interface {
 	tea.Model
 	tea.ViewModel
@@ -466,7 +474,10 @@ func (m *messagesComponent) renderView() tea.Cmd {
 								false,
 								fileParts,
 								agentParts,
+								nil,
+								nil,
 							)
+
 							m.cache.Set(key, content)
 						}
 						if content != "" {
@@ -497,14 +508,9 @@ func (m *messagesComponent) renderView() tea.Cmd {
 						hasTextPart = true
 						finished := part.Time.End > 0
 						remainingParts := message.Parts[partIndex+1:]
-						toolCallParts := make([]opencode.ToolPart, 0)
-
-						// sometimes tool calls happen without an assistant message
-						// these should be included in this assistant message as well
-						if len(orphanedToolCalls) > 0 {
-							toolCallParts = append(toolCallParts, orphanedToolCalls...)
-							orphanedToolCalls = make([]opencode.ToolPart, 0)
-						}
+						leadToolCalls := append([]opencode.ToolPart(nil), orphanedToolCalls...)
+						orphanedToolCalls = make([]opencode.ToolPart, 0)
+						tailToolCalls := []opencode.ToolPart{}
 
 						remaining := true
 						for _, part := range remainingParts {
@@ -513,21 +519,24 @@ func (m *messagesComponent) renderView() tea.Cmd {
 							}
 							switch part := part.(type) {
 							case opencode.TextPart:
-								// we only want tool calls associated with the current text part.
-								// if we hit another text part, we're done.
 								remaining = false
 							case opencode.ToolPart:
-								toolCallParts = append(toolCallParts, part)
+								tailToolCalls = append(tailToolCalls, part)
 								if part.State.Status != opencode.ToolPartStateStatusCompleted && part.State.Status != opencode.ToolPartStateStatusError {
-									// i don't think there's a case where a tool call isn't in result state
-									// and the message time is 0, but just in case
 									finished = false
 								}
 							}
 						}
 
 						if finished {
-							key := m.cache.GenerateKey(casted.ID, part.Text, width, m.showToolDetails, toolCallParts)
+							key := m.cache.GenerateKey(
+								casted.ID,
+								part.Text,
+								width,
+								m.showToolDetails,
+								toolIDs(leadToolCalls),
+								toolIDs(tailToolCalls),
+							)
 							content, cached = m.cache.Get(key)
 							if !cached {
 								content = renderText(
@@ -543,10 +552,12 @@ func (m *messagesComponent) renderView() tea.Cmd {
 									false,
 									[]opencode.FilePart{},
 									[]opencode.AgentPart{},
-									toolCallParts...,
+									leadToolCalls,
+									tailToolCalls,
 								)
 								m.cache.Set(key, content)
 							}
+
 						} else {
 							content = renderText(
 								m.app,
@@ -561,9 +572,11 @@ func (m *messagesComponent) renderView() tea.Cmd {
 								false,
 								[]opencode.FilePart{},
 								[]opencode.AgentPart{},
-								toolCallParts...,
+								leadToolCalls,
+								tailToolCalls,
 							)
 						}
+
 						if content != "" {
 							partCount++
 							lineCount += lipgloss.Height(content) + 1
@@ -643,7 +656,10 @@ func (m *messagesComponent) renderView() tea.Cmd {
 								shimmer,
 								[]opencode.FilePart{},
 								[]opencode.AgentPart{},
+								nil,
+								nil,
 							)
+
 							partCount++
 							lineCount += lipgloss.Height(content) + 1
 							blocks = append(blocks, content)
@@ -678,8 +694,10 @@ func (m *messagesComponent) renderView() tea.Cmd {
 						false,
 						[]opencode.FilePart{},
 						[]opencode.AgentPart{},
-						orphanedToolCalls...,
+						orphanedToolCalls,
+						nil,
 					)
+
 					partCount++
 					lineCount += lipgloss.Height(content) + 1
 					blocks = append(blocks, content)

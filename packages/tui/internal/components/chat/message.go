@@ -218,7 +218,8 @@ func renderText(
 	shimmer bool,
 	fileParts []opencode.FilePart,
 	agentParts []opencode.AgentPart,
-	toolCalls ...opencode.ToolPart,
+	leadToolCalls []opencode.ToolPart,
+	tailToolCalls []opencode.ToolPart,
 ) string {
 	t := theme.CurrentTheme()
 
@@ -398,17 +399,27 @@ func renderText(
 	} else {
 		info = author + timestamp
 	}
-	if !showToolDetails && toolCalls != nil && len(toolCalls) > 0 {
-		for _, toolCall := range toolCalls {
-			title := renderToolTitle(toolCall, width-2)
+	if !showToolDetails {
+		renderTitleLine := func(toolCall opencode.ToolPart) string {
+			rawTitle := renderToolTitle(toolCall, width-2)
 			style := styles.NewStyle()
 			if toolCall.State.Status == opencode.ToolPartStateStatusError {
 				style = style.Foreground(t.Error())
 			}
-			title = style.Render(title)
-			title = "\n∟ " + title
-			content = content + title
+			return "∟ " + style.Render(rawTitle)
 		}
+
+		var builder strings.Builder
+		for _, tc := range leadToolCalls {
+			builder.WriteString(renderTitleLine(tc))
+			builder.WriteString("\n")
+		}
+		builder.WriteString(content)
+		for _, tc := range tailToolCalls {
+			builder.WriteString("\n")
+			builder.WriteString(renderTitleLine(tc))
+		}
+		content = builder.String()
 	}
 
 	sections := []string{content}
@@ -642,9 +653,9 @@ func renderToolDetails(
 				for _, item := range todos.([]any) {
 					todo := item.(map[string]any)
 					content := todo["content"]
-          if content == nil {
-            continue
-          }
+					if content == nil {
+						continue
+					}
 					switch todo["status"] {
 					case "completed":
 						body += fmt.Sprintf("- [x] %s\n", content)
